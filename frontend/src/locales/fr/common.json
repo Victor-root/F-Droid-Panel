@@ -580,6 +580,13 @@
     "passwordUnknown": "Cet accès a été créé avant que le panneau garde les mots de passe : le sien ne peut pas être affiché. Donnez-lui-en un nouveau, il pourra ensuite être revu à tout moment."
   },
   "repositorySettings": {
+    "archiveKeep": "Versions archivées",
+    "archiveKeepHint_one": "L’archive contient {{count}} version ({{size}}). Les plus anciennes au-delà de ce nombre sont supprimées à chaque publication, définitivement.",
+    "archiveKeepHint_other": "L’archive contient {{count}} versions ({{size}}). Les plus anciennes au-delà de ce nombre sont supprimées à chaque publication, définitivement.",
+    "archiveKeepAll": "Garder toutes les versions archivées",
+    "archiveKeepNone": "N’en garder aucune : vider l’archive",
+    "archiveKeepCount_one": "Garder la dernière version archivée de chaque appli",
+    "archiveKeepCount_other": "Garder les {{count}} dernières versions archivées de chaque appli",
     "general": "Général",
     "generalDescription": "Affiché dans l’appli F-Droid. Les changements apparaissent après la prochaine publication.",
     "saved": "Réglages enregistrés",

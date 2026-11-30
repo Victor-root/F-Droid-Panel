@@ -4,6 +4,7 @@ import base64
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -154,6 +155,38 @@ def test_settings_are_pending_until_published(
     )
     assert job["status"] == "succeeded"
     assert fdroid_admin.get(f"/repositories/{repository['id']}").json()["pendingChanges"] == 0
+
+
+@needs_fdroid
+def test_archive_keeps_only_the_chosen_versions(
+    fdroid_admin: Api, repository_copy: Callable[[str], Path]
+) -> None:
+    path = repository_copy("small")
+    repository = import_fixture(fdroid_admin, path, "small")
+    url = f"/repositories/{repository['id']}"
+
+    def publish() -> dict[str, Any]:
+        job = wait_for_job(fdroid_admin, fdroid_admin.post(f"{url}/publish").json()["jobId"])
+        assert job["status"] == "succeeded"
+        result: dict[str, Any] = job["result"]
+        return result
+
+    # Without a limit, the archive keeps every older version.
+    settings = {"name": "Small", "description": "", "archiveOlder": 1}
+    assert fdroid_admin.put(f"{url}/settings", settings).json()["archiveKeep"] is None
+    assert publish()["pruned"] == 0
+    detail = fdroid_admin.get(url).json()
+    assert detail["archiveVersions"] == 1 and detail["archiveSize"] > 0
+    assert (path / "archive" / "org.example.alpha_1.apk").is_file()
+
+    # With a limit, the publication deletes what goes beyond it.
+    fdroid_admin.put(f"{url}/settings", {**settings, "archiveKeep": 0})
+    assert publish()["pruned"] == 1
+    detail = fdroid_admin.get(url).json()
+    assert detail["archiveKeep"] == 0 and detail["archiveVersions"] == 0
+    assert not (path / "archive" / "org.example.alpha_1.apk").exists()
+    assert (path / "repo" / "org.example.alpha_2.apk").is_file()
+    assert (path / "repo" / "org.example.beta_10.apk").is_file()
 
 
 @needs_fdroid

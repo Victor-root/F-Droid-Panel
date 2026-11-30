@@ -19,17 +19,21 @@ import { Switch } from "../../components/ui/Switch";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { useErrorText } from "../../lib/errors";
+import { useFormat } from "../../lib/format";
 import { CategoriesCard } from "./CategoriesCard";
 import { useRepositoryId } from "./RepositoryLayout";
 import { UploadKeysCard } from "./UploadKeysCard";
 
 const ARCHIVE_CHOICES = [0, 1, 2, 3, 5, 10, 20];
+const ARCHIVE_KEEP_CHOICES = [0, 1, 2, 3, 5, 10, 20];
+const KEEP_ALL = "all";
 
 function GeneralCard({ repository }: { repository: RepositoryDetail }) {
   const { t } = useTranslation();
   const errors = useErrorText();
+  const format = useFormat();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: repository.name, description: repository.description, archiveOlder: repository.archiveOlder });
+  const [form, setForm] = useState({ name: repository.name, description: repository.description, archiveOlder: repository.archiveOlder, archiveKeep: repository.archiveKeep });
   const save = useMutation({
     mutationFn: () => api<RepositoryDetail>(`/repositories/${repository.id}/settings`, { method: "PUT", body: form }),
     onSuccess: (updated) => {
@@ -39,6 +43,7 @@ function GeneralCard({ repository }: { repository: RepositoryDetail }) {
     },
   });
   const choices = ARCHIVE_CHOICES.includes(form.archiveOlder) ? ARCHIVE_CHOICES : [...ARCHIVE_CHOICES, form.archiveOlder].sort((a, b) => a - b);
+  const keepChoices = form.archiveKeep === null || ARCHIVE_KEEP_CHOICES.includes(form.archiveKeep) ? ARCHIVE_KEEP_CHOICES : [...ARCHIVE_KEEP_CHOICES, form.archiveKeep].sort((a, b) => a - b);
 
   return (
     <Card>
@@ -67,6 +72,27 @@ function GeneralCard({ repository }: { repository: RepositoryDetail }) {
               />
             )}
           </Field>
+          {form.archiveOlder > 0 ? (
+            <Field
+              label={t("repositorySettings.archiveKeep")}
+              hint={t("repositorySettings.archiveKeepHint", { count: repository.archiveVersions, size: format.bytes(repository.archiveSize) })}
+            >
+              {(control) => (
+                <Select
+                  {...control}
+                  value={form.archiveKeep === null ? KEEP_ALL : String(form.archiveKeep)}
+                  onValueChange={(value) => setForm({ ...form, archiveKeep: value === KEEP_ALL ? null : Number(value) })}
+                  options={[
+                    { value: KEEP_ALL, label: t("repositorySettings.archiveKeepAll") },
+                    ...keepChoices.map((count) => ({
+                      value: String(count),
+                      label: count === 0 ? t("repositorySettings.archiveKeepNone") : t("repositorySettings.archiveKeepCount", { count }),
+                    })),
+                  ]}
+                />
+              )}
+            </Field>
+          ) : null}
           <Field label={t("newRepository.descriptionLabel")} className="md:col-span-2">
             {(control) => (
               <Textarea {...control} disabled={!repository.canWrite} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />

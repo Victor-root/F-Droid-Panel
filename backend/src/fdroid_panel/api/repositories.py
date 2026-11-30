@@ -94,6 +94,9 @@ class PendingChangeOut(ApiModel):
 class RepositoryDetailOut(RepositoryOut):
     description: str
     archive_older: int
+    archive_keep: int | None
+    archive_versions: int
+    archive_size: int
     changes: list[PendingChangeOut]
     can_write: bool
 
@@ -142,6 +145,7 @@ class SettingsIn(ApiModel):
     name: str = Field(min_length=1, max_length=128)
     description: str = Field(max_length=2000)
     archive_older: int = Field(ge=0, le=100)
+    archive_keep: int | None = Field(default=None, ge=0, le=1000)
 
 
 class JobStartedOut(ApiModel):
@@ -261,10 +265,14 @@ def _detail(request: Request, db: DbSession, auth: Auth, repository: Repository)
     base = repository_out(request, repository, _last_jobs(db, [repository.id]).get(repository.id))
     config = read_config(Path(repository.path))
     archive_older = config.get("archive_older", 0)
+    archived = [file.stat().st_size for file in (Path(repository.path) / "archive").glob("*.apk")]
     return RepositoryDetailOut(
         **base.model_dump(),
         description=str(config.get("repo_description") or ""),
         archive_older=archive_older if isinstance(archive_older, int) else 0,
+        archive_keep=repository.archive_keep,
+        archive_versions=len(archived),
+        archive_size=sum(archived),
         changes=[PendingChangeOut.model_validate(change) for change in repository.pending_changes],
         can_write=auth.can_write(repository),
     )
@@ -315,6 +323,7 @@ def start_publish(request: Request, db: DbSession, repository: Repository, user:
         path=Path(repository.path),
         fdroid_command=repository.fdroid_command,
         fingerprint=repository.fingerprint,
+        archive_keep=repository.archive_keep,
     )
     function = publish_job(
         request.app.state.database, _backups(request), _secrets(request), _home(request), ref
@@ -495,6 +504,7 @@ def update_settings(
         {"repo_name": body.name, "repo_description": body.description, "archive_older": body.archive_older},
     )
     repository.name = body.name
+    repository.archive_keep = body.archive_keep
     audit.record(db, "repository.settings", user=auth.user, ip=auth.ip, repository_id=repository.id)
     record_change(request, db, repository, auth.user, "settings")
     return _detail(request, db, auth, repository)

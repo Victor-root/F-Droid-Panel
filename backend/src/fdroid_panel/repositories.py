@@ -14,16 +14,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from . import yamlfile
-from .apps import InvalidInput, apk_files, check_image, read_index
+from .apps import InvalidInput, apk_files, check_image, read_index, read_metadata
 from .backups import KEEP, Backup, Backups
 from .db import Database
 from .fdroid import indexed_versions
 from .files import resolve_inside, write_atomic
 from .jobs import JobContext, JobFailed, JobFunction, minimal_environment
-from .models import PendingChange, Repository, utcnow
+from .models import ApkCacheEntry, PendingChange, Repository, utcnow
 from .secrets_store import KEY_PASSWORD_ENV, KEYSTORE_PASSWORD_ENV, SecretStore
 
 DEFAULT_ARCHIVE_OLDER = 3
@@ -237,6 +237,64 @@ class RepositoryRef:
     path: Path
     fdroid_command: str
     fingerprint: str | None
+    # Archived versions kept per app; None keeps them all.
+    archive_keep: int | None = None
+
+
+# Files fdroidserver or apksigner may write next to an APK.
+APK_COMPANIONS = (".asc", ".sig", ".idsig")
+
+
+def archive_policy(metadata: dict[str, Any], archive_older: int) -> int:
+    """Versions of an app fdroidserver keeps in repo/: its ArchivePolicy ("3" or "3 versions"),
+    else archive_older."""
+    policy = metadata.get("ArchivePolicy")
+    if isinstance(policy, int):
+        return policy
+    match = re.match(r"^\s*(\d+)", str(policy)) if policy is not None else None
+    return int(match.group(1)) if match else archive_older
+
+
+def archive_surplus(path: Path, unindexed: dict[str, tuple[str, int]], keep: int) -> list[str]:
+    """APK files, relative to the repository, that the next publication would archive beyond keep per app.
+
+    fdroidserver keeps the latest versions of each app in repo/ and moves the others to archive/, by
+    version code; unindexed maps the APK files the index does not list yet to their app and version code.
+    """
+    archive_older = read_config(path).get("archive_older", 0)
+    archive_older = archive_older if isinstance(archive_older, int) else 0
+    versions: dict[str, list[tuple[int, str]]] = {}
+    for package, (_, indexed) in read_index(path).items():
+        for version in indexed:
+            versions.setdefault(package, []).append(
+                (version.version_code, f"{version.section}/{version.file}")
+            )
+    for relative, (package, version_code) in unindexed.items():
+        versions.setdefault(package, []).append((version_code, relative))
+    surplus = []
+    for package, entries in versions.items():
+        kept = archive_policy(read_metadata(path, package), archive_older)
+        if kept <= 0:
+            continue  # no archive: every version stays in the repository
+        entries.sort(reverse=True)
+        surplus += [relative for _, relative in entries[kept + keep :] if (path / relative).is_file()]
+    return sorted(surplus)
+
+
+def prune_archive(database: Database, ref: RepositoryRef, keep: int) -> list[str]:
+    """Deletes the archived versions beyond keep per app, for good: they are what fills the disk."""
+    with database.session() as db:
+        unindexed = {
+            entry.path: (entry.info["package"], entry.info["version_code"])
+            for entry in db.scalars(select(ApkCacheEntry).where(ApkCacheEntry.repository_id == ref.id))
+            if "error" not in entry.info
+        }
+    removed = archive_surplus(ref.path, unindexed, keep)
+    for relative in removed:
+        apk = resolve_inside(ref.path, relative)
+        for file in (apk, *(apk.with_name(apk.name + suffix) for suffix in APK_COMPANIONS)):
+            file.unlink(missing_ok=True)
+    return removed
 
 
 def publish_job(
@@ -251,6 +309,9 @@ def publish_job(
             context.log(
                 "Copied the published repository icon next to config.yml, where fdroidserver looks for it."
             )
+        pruned = prune_archive(database, ref, ref.archive_keep) if ref.archive_keep is not None else []
+        for relative in pruned:
+            context.log(f"Deleted from the archive: {relative}")
 
         result = await context.run(
             [ref.fdroid_command, "update", "--pretty"],
@@ -293,6 +354,7 @@ def publish_job(
             "apps": len(versions),
             "versions": sum(len(codes) for codes in versions.values()),
             "archived": sum(len(codes) for codes in archived.values()),
+            "pruned": len(pruned),
             "leftOut": left_out,
             "fingerprint": fingerprint,
             "backup": backup.name,

@@ -580,6 +580,13 @@
     "passwordUnknown": "This access was created before the panel kept passwords, so its password cannot be shown. Give it a new one: it can be shown at any time afterwards."
   },
   "repositorySettings": {
+    "archiveKeep": "Archived versions",
+    "archiveKeepHint_one": "The archive holds {{count}} version ({{size}}). Older ones beyond this number are deleted at each publication, for good.",
+    "archiveKeepHint_other": "The archive holds {{count}} versions ({{size}}). Older ones beyond this number are deleted at each publication, for good.",
+    "archiveKeepAll": "Keep every archived version",
+    "archiveKeepNone": "Keep none: empty the archive",
+    "archiveKeepCount_one": "Keep the latest archived version of each app",
+    "archiveKeepCount_other": "Keep the {{count}} latest archived versions of each app",
     "general": "General",
     "generalDescription": "Shown in the F-Droid app. Changes appear after the next publication.",
     "saved": "Settings saved",

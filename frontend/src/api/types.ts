@@ -141,6 +141,9 @@ export interface PendingChange {
 export interface RepositoryDetail extends Repository {
   description: string;
   archiveOlder: number;
+  archiveKeep: number | null;
+  archiveVersions: number;
+  archiveSize: number;
   changes: PendingChange[];
   canWrite: boolean;
 }

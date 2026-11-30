@@ -162,6 +162,8 @@ class Repository(Base):
     fingerprint: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     published_at: Mapped[datetime | None]
+    # Archived versions kept per app at each publication; None keeps them all.
+    archive_keep: Mapped[int | None]
 
     members: Mapped[list[RepositoryMember]] = relationship(
         back_populates="repository", cascade="all, delete-orphan"
