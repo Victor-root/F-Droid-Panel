@@ -14,7 +14,7 @@ import { Button, buttonVariants } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Field, Input, Textarea } from "../../components/ui/Field";
-import { Select } from "../../components/ui/Select";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Switch } from "../../components/ui/Switch";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
@@ -24,87 +24,138 @@ import { CategoriesCard } from "./CategoriesCard";
 import { useRepositoryId } from "./RepositoryLayout";
 import { UploadKeysCard } from "./UploadKeysCard";
 
-const ARCHIVE_CHOICES = [0, 1, 2, 3, 5, 10, 20];
-const ARCHIVE_KEEP_CHOICES = [0, 1, 2, 3, 5, 10, 20];
-const KEEP_ALL = "all";
+type OldVersions = "delete" | "archive";
 
-function GeneralCard({ repository }: { repository: RepositoryDetail }) {
+function useSaveSettings(repository: RepositoryDetail) {
   const { t } = useTranslation();
-  const errors = useErrorText();
-  const format = useFormat();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: repository.name, description: repository.description, archiveOlder: repository.archiveOlder, archiveKeep: repository.archiveKeep });
-  const save = useMutation({
-    mutationFn: () => api<RepositoryDetail>(`/repositories/${repository.id}/settings`, { method: "PUT", body: form }),
+  return useMutation({
+    mutationFn: (changes: Partial<Pick<RepositoryDetail, "name" | "description" | "archiveOlder" | "archiveKeep">>) =>
+      api<RepositoryDetail>(`/repositories/${repository.id}/settings`, {
+        method: "PUT",
+        body: { name: repository.name, description: repository.description, archiveOlder: repository.archiveOlder, archiveKeep: repository.archiveKeep, ...changes },
+      }),
     onSuccess: (updated) => {
       queryClient.setQueryData(repositoryQuery(repository.id).queryKey, updated);
       void queryClient.invalidateQueries({ queryKey: repositoriesQuery.queryKey });
       toast.success(t("repositorySettings.saved"), t("repositorySettings.savedDescription"));
     },
   });
-  const choices = ARCHIVE_CHOICES.includes(form.archiveOlder) ? ARCHIVE_CHOICES : [...ARCHIVE_CHOICES, form.archiveOlder].sort((a, b) => a - b);
-  const keepChoices = form.archiveKeep === null || ARCHIVE_KEEP_CHOICES.includes(form.archiveKeep) ? ARCHIVE_KEEP_CHOICES : [...ARCHIVE_KEEP_CHOICES, form.archiveKeep].sort((a, b) => a - b);
+}
+
+function GeneralCard({ repository }: { repository: RepositoryDetail }) {
+  const { t } = useTranslation();
+  const errors = useErrorText();
+  const [form, setForm] = useState({ name: repository.name, description: repository.description });
+  const save = useSaveSettings(repository);
 
   return (
     <Card>
       <CardHeader title={t("repositorySettings.general")} description={t("repositorySettings.generalDescription")} />
       <CardBody>
         <form
-          className="grid gap-5 md:grid-cols-2"
+          className="grid gap-5"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
-            save.mutate();
+            save.mutate(form);
           }}
         >
           <Field label={t("newRepository.name")} hint={t("newRepository.nameHint")}>
             {(control) => <Input {...control} required disabled={!repository.canWrite} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}
           </Field>
-          <Field label={t("newRepository.archive")} hint={t("newRepository.archiveHint")}>
-            {(control) => (
-              <Select
-                {...control}
-                value={String(form.archiveOlder)}
-                onValueChange={(value) => setForm({ ...form, archiveOlder: Number(value) })}
-                options={choices.map((count) => ({
-                  value: String(count),
-                  label: count === 0 ? t("newRepository.archiveNever") : t("newRepository.archiveKeep", { count }),
-                }))}
-              />
-            )}
-          </Field>
-          {form.archiveOlder > 0 ? (
-            <Field
-              label={t("repositorySettings.archiveKeep")}
-              hint={t("repositorySettings.archiveKeepHint", { count: repository.archiveVersions, size: format.bytes(repository.archiveSize) })}
-            >
-              {(control) => (
-                <Select
-                  {...control}
-                  value={form.archiveKeep === null ? KEEP_ALL : String(form.archiveKeep)}
-                  onValueChange={(value) => setForm({ ...form, archiveKeep: value === KEEP_ALL ? null : Number(value) })}
-                  options={[
-                    { value: KEEP_ALL, label: t("repositorySettings.archiveKeepAll") },
-                    ...keepChoices.map((count) => ({
-                      value: String(count),
-                      label: count === 0 ? t("repositorySettings.archiveKeepNone") : t("repositorySettings.archiveKeepCount", { count }),
-                    })),
-                  ]}
-                />
-              )}
-            </Field>
-          ) : null}
-          <Field label={t("newRepository.descriptionLabel")} className="md:col-span-2">
+          <Field label={t("newRepository.descriptionLabel")}>
             {(control) => (
               <Textarea {...control} disabled={!repository.canWrite} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             )}
           </Field>
           {save.error ? (
-            <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger-text md:col-span-2">
+            <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger-text">
               {errors.fromError(save.error)}
             </p>
           ) : null}
           {repository.canWrite ? (
-            <div className="md:col-span-2">
+            <div>
+              <Button type="submit" loading={save.isPending}>
+                {t("action.save")}
+              </Button>
+            </div>
+          ) : null}
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
+
+function OldVersionsCard({ repository }: { repository: RepositoryDetail }) {
+  const { t } = useTranslation();
+  const errors = useErrorText();
+  const format = useFormat();
+  const save = useSaveSettings(repository);
+  const [offered, setOffered] = useState(String(repository.archiveOlder));
+  const [mode, setMode] = useState<OldVersions>(repository.archiveKeep === 0 ? "delete" : "archive");
+  const [archived, setArchived] = useState(repository.archiveKeep ? String(repository.archiveKeep) : "");
+  const offeredCount = Number(offered);
+
+  return (
+    <Card>
+      <CardHeader title={t("repositorySettings.oldVersions")} description={t("repositorySettings.oldVersionsDescription")} />
+      <CardBody>
+        <form
+          className="grid gap-5"
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            save.mutate({ archiveOlder: offeredCount, archiveKeep: mode === "delete" ? 0 : archived === "" ? null : Number(archived) });
+          }}
+        >
+          <Field label={t("repositorySettings.offered")} hint={t("repositorySettings.offeredHint")}>
+            {(control) => (
+              <Input {...control} type="number" min={0} max={100} step={1} required disabled={!repository.canWrite} className="w-32" value={offered} onChange={(event) => setOffered(event.target.value)} />
+            )}
+          </Field>
+          {offeredCount > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium text-text">{t("repositorySettings.olderOnes")}</span>
+              <SegmentedControl
+                aria-label={t("repositorySettings.olderOnes")}
+                className="w-full max-w-sm"
+                value={mode}
+                onValueChange={(value) => repository.canWrite && setMode(value)}
+                segments={[
+                  { value: "delete", label: t("repositorySettings.olderDelete") },
+                  { value: "archive", label: t("repositorySettings.olderArchive") },
+                ]}
+              />
+              <p className="text-xs text-muted">{mode === "delete" ? t("repositorySettings.olderDeleteHint") : t("repositorySettings.olderArchiveHint")}</p>
+            </div>
+          ) : null}
+          {offeredCount > 0 && mode === "archive" ? (
+            <Field label={t("repositorySettings.archived")} hint={t("repositorySettings.archivedHint")}>
+              {(control) => (
+                <Input
+                  {...control}
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  disabled={!repository.canWrite}
+                  className="w-32"
+                  placeholder={t("repositorySettings.archivedAll")}
+                  value={archived}
+                  onChange={(event) => setArchived(event.target.value)}
+                />
+              )}
+            </Field>
+          ) : null}
+          {repository.archiveVersions > 0 ? (
+            <p className="text-sm text-muted">{t("repositorySettings.archiveContent", { count: repository.archiveVersions, size: format.bytes(repository.archiveSize) })}</p>
+          ) : null}
+          {save.error ? (
+            <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger-text">
+              {errors.fromError(save.error)}
+            </p>
+          ) : null}
+          {repository.canWrite ? (
+            <div>
               <Button type="submit" loading={save.isPending}>
                 {t("action.save")}
               </Button>
@@ -269,6 +320,7 @@ export function RepositorySettings() {
   return (
     <div className="grid gap-6">
       <GeneralCard key={repository.publishedAt} repository={repository} />
+      <OldVersionsCard key={`old-${repository.publishedAt}`} repository={repository} />
       <IconCard repository={repository} />
       <CategoriesCard repositoryId={repository.id} canWrite={repository.canWrite} />
       {repository.canWrite ? <UploadKeysCard repositoryId={repository.id} /> : null}
