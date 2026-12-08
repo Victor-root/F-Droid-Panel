@@ -349,6 +349,9 @@ def publish_job(
                 repository.published_at = utcnow()
                 db.execute(delete(PendingChange).where(PendingChange.repository_id == ref.id))
                 db.commit()
+        dropped = backups.drop_published_deletions(ref.id, backup.created_at)
+        if dropped:
+            context.log(f"Deleted {len(dropped)} backups of versions removed before this publication.")
         context.log("Published and verified.")
         return {
             "apps": len(versions),

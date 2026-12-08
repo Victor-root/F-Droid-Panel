@@ -292,10 +292,14 @@ def test_delete_version_and_app(imported: tuple[Api, int, Path]) -> None:
     assert not (path / "repo" / "org.example.alpha_1.apk").exists()
     assert api.delete(f"/repositories/{repository_id}/apps/org.example.beta").status_code == 204
     assert not (path / "metadata" / "org.example.beta.yml").exists()
+    backups = api.get(f"/repositories/{repository_id}/backups").json()
+    assert {"delete-version", "delete-app"} <= {backup["reason"] for backup in backups}
+
+    # The publication makes the deletions final: their backups, which hold the APKs, go.
     job = wait_for_job(api, api.post(f"/repositories/{repository_id}/publish").json()["jobId"])
     assert job["result"]["apps"] == 1 and job["result"]["versions"] == 1
     backups = api.get(f"/repositories/{repository_id}/backups").json()
-    assert {"delete-version", "delete-app"} <= {backup["reason"] for backup in backups}
+    assert not {"delete-version", "delete-app"} & {backup["reason"] for backup in backups}
 
 
 @needs_fdroid

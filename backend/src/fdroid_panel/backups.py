@@ -14,6 +14,8 @@ from .models import utcnow
 
 MANIFEST = "manifest.json"
 KEEP = 100
+# Backups that hold the APK files a change took out of the repository.
+DELETION_BACKUPS = ("delete-version", "delete-app", "discard")
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,18 @@ class Backups:
         backups = sorted(self._directory(repository_id).iterdir(), reverse=True)
         for old in backups[KEEP:]:
             shutil.rmtree(old)
+
+    def drop_published_deletions(self, repository_id: int, published_at: datetime) -> list[str]:
+        """Removes the backups holding deleted APKs once a publication made the deletion final.
+
+        Discarding only goes back to the last publication: these backups would only fill the disk.
+        """
+        dropped = []
+        for backup in self.history(repository_id):
+            if backup.reason in DELETION_BACKUPS and backup.created_at < published_at:
+                shutil.rmtree(self._directory(repository_id) / backup.name)
+                dropped.append(backup.name)
+        return dropped
 
     def delete_all(self, repository_id: int) -> None:
         shutil.rmtree(self._directory(repository_id), ignore_errors=True)
