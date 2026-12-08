@@ -216,7 +216,9 @@ def _card(request: Request, repository: Repository, texts: dict[str, str]) -> st
         apps=texts["apps"].format(count=len(list((path / "metadata").glob("*.yml")))),
         description=html.escape(str(config.get("repo_description") or "")),
         private=f'<p class="note">{html.escape(texts["private"])}</p>' if repository.private else "",
-        qr=segno.make(add_url, error="m").svg_inline(scale=5, border=2, dark="#111111", light="#ffffff"),
+        qr=segno.make(add_url, error="m").svg_inline(
+            border=2, omitsize=True, dark="#111111", light="#ffffff"
+        ),
         add_title=texts["add"],
         scan=texts["scan"],
         add_url=html.escape(add_url),
