@@ -22,7 +22,7 @@ export function RepositoryShare() {
   const page = repository.repoUrl.replace(/\/repo$/, "") || "/";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_auto]">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto]">
       <Card>
         <CardHeader title={t("share.title")} description={t("share.description")} />
         <CardBody className="flex flex-col gap-5">
