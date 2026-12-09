@@ -89,6 +89,10 @@ def test_import_publish_and_serve(fdroid_admin: Api, repository_copy: Callable[[
     assert fdroid_admin.get(f"/repositories/{repository['id']}/icon").headers["content-type"] == "image/png"
     page = client.get("/small")
     assert page.status_code == 200 and "fingerprint=" + inspection["fingerprint"] in page.text
+    assert f"<title>{repository['name']}</title>" in page.text
+    assert 'rel="icon" href="/small/repo/icons/icon.png"' in page.text
+    assert '<image href="/small/repo/icons/icon.png"' in page.text
+    assert 'rel="icon" href="/admin/favicon.svg"' in client.get("/").text
 
 
 @needs_fdroid

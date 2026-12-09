@@ -199,6 +199,50 @@ def _base_url(request: Request) -> str:
     return (request.app.state.settings.public_url or str(request.base_url)).rstrip("/")
 
 
+PANEL_FAVICON = "/admin/favicon.svg"
+
+
+def _icon_name(repository: Repository) -> str:
+    return str(read_config(Path(repository.path)).get("repo_icon", "icon.png"))
+
+
+def _icon_url(repository: Repository) -> str:
+    prefix = f"/{repository.url_prefix}" if repository.url_prefix else ""
+    return f"{prefix}/repo/icons/{_icon_name(repository)}"
+
+
+def _favicon(repository: Repository | None) -> str:
+    """The icon of the repository once published, else the logo of the panel."""
+    if (
+        repository
+        and (Path(repository.path) / "repo" / "icons" / Path(_icon_name(repository)).name).is_file()
+    ):
+        return _icon_url(repository)
+    return PANEL_FAVICON
+
+
+QR_BORDER = 2
+# The logo covers about 5 % of the code, which the highest error correction level absorbs.
+QR_LOGO_SHARE = 0.22
+
+
+def _qr(url: str, logo: str) -> str:
+    """The QR code of url as inline SVG, with the logo in its middle on a white square."""
+    code = segno.make(url, error="h")
+    side = code.symbol_size(border=QR_BORDER)[0]
+    size = side * QR_LOGO_SHARE
+    start = (side - size) / 2
+    pad = 0.6
+    mark = (
+        f'<rect x="{start - pad:.2f}" y="{start - pad:.2f}"'
+        f' width="{size + 2 * pad:.2f}" height="{size + 2 * pad:.2f}" rx="1" fill="#ffffff"/>'
+        f'<image href="{html.escape(logo)}" x="{start:.2f}" y="{start:.2f}"'
+        f' width="{size:.2f}" height="{size:.2f}"/>'
+    )
+    svg = code.svg_inline(border=QR_BORDER, omitsize=True, dark="#111111", light="#ffffff")
+    return svg.replace("</svg>", f"{mark}</svg>")
+
+
 def _card(request: Request, repository: Repository, texts: dict[str, str]) -> str:
     path = Path(repository.path)
     config = read_config(path)
@@ -211,14 +255,12 @@ def _card(request: Request, repository: Repository, texts: dict[str, str]) -> st
         else ""
     )
     return CARD.substitute(
-        icon=html.escape(f"{prefix}/repo/icons/{config.get('repo_icon', 'icon.png')}"),
+        icon=html.escape(_icon_url(repository)),
         name=html.escape(repository.name),
         apps=texts["apps"].format(count=len(list((path / "metadata").glob("*.yml")))),
         description=html.escape(str(config.get("repo_description") or "")),
         private=f'<p class="note">{html.escape(texts["private"])}</p>' if repository.private else "",
-        qr=segno.make(add_url, error="m").svg_inline(
-            border=2, omitsize=True, dark="#111111", light="#ffffff"
-        ),
+        qr=_qr(add_url, _favicon(repository)),
         add_title=texts["add"],
         scan=texts["scan"],
         add_url=html.escape(add_url),
@@ -229,12 +271,19 @@ def _card(request: Request, repository: Repository, texts: dict[str, str]) -> st
 
 
 def _page(
-    request: Request, db: DbSession, cards: list[str], texts: dict[str, str], language: str
+    request: Request,
+    db: DbSession,
+    cards: list[str],
+    texts: dict[str, str],
+    language: str,
+    repository: Repository | None = None,
 ) -> HTMLResponse:
+    """The public page; the page of one repository carries its name and its icon in the tab."""
     nonce = secrets.token_urlsafe(18)
     page = PAGE.substitute(
         language=language,
-        title="F-Droid",
+        title=html.escape(repository.name) if repository else "F-Droid",
+        favicon=html.escape(_favicon(repository)),
         nonce=nonce,
         accent=html.escape(get_setting(db, "appearance").get("accent", "#3ddc84")),
         body="".join(cards) or f'<section class="card"><p class="muted">{texts["none"]}</p></section>',
@@ -274,7 +323,9 @@ def mount_repositories(app: FastAPI) -> None:
             if match.section is None:
                 if not page_enabled:
                     return Response(status_code=404)
-                return _page(request, db, [_card(request, match.repository, texts)], texts, language)
+                return _page(
+                    request, db, [_card(request, match.repository, texts)], texts, language, match.repository
+                )
             response = _serve_file(match.repository, match.section, match.rest)
             if response.status_code == 200 and _starts_download(request, match.rest):
                 downloads.record(db, match.repository.id, PurePosixPath(match.rest).name)
