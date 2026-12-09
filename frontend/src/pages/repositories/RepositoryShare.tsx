@@ -2,7 +2,7 @@ import { IconExternalLink, IconLock } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import { repositoryQuery } from "../../api/queries";
+import { repositoryIconUrl, repositoryQuery } from "../../api/queries";
 import { QrCode } from "../../components/QrCode";
 import { Button } from "../../components/ui/Button";
 import { Card, CardBody, CardHeader } from "../../components/ui/Card";
@@ -59,7 +59,7 @@ export function RepositoryShare() {
         </CardBody>
       </Card>
       <Card className="flex flex-col items-center justify-center gap-3 p-6">
-        <QrCode value={addUrl} label={t("share.qr")} className="size-56" />
+        <QrCode value={addUrl} label={t("share.qr")} logo={repositoryIconUrl(repository)} className="size-56" />
         <p className="max-w-56 text-center text-xs text-muted">{t("share.qrHint")}</p>
       </Card>
     </div>
